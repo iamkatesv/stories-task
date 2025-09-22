@@ -1,58 +1,91 @@
-# Stories task 
+# Stories Mini-Platform (MongoDB Edition)
+## Overview
+This project demonstrates a mini social-media-like Stories platform built on Spring Boot and MongoDB.
 
-## Stories-service
-A Spring Boot microservice for uploading and viewing **stories**.      
-## Tech Stack
-- Java 21 + Spring Boot
-- MongoDB
-- Docker & Docker Compose
-- Swagger / OpenAPI
-- JUnit & Spring Boot Test
+It consists of three services:
 
-## Prerequisites
-Install:
-- Git
-- Docker and Docker Compose
-- Java 21 and Maven (only if you want to build locally outside Docker)
+- MongoDB → Stores stories and images (via GridFS).
+- stories-service → REST API to create, view, and fetch active stories.
+- traffic-service → Load generator simulating users creating & viewing stories.
 
-## Clone the Repository
-```bash
- git clone https://github.com/iamkatesv/product-inventory.git
- cd product-inventory
-```
----
-## Build the Project
-```bash
-./gradlew build
-```
---- 
-## Run with Docker Compose
-The project includes a `docker-compose.yml` file that runs **MongoDB** and the **Spring Boot microservice** together.
+Stories expire automatically using MongoDB TTL indexes.
+
+## 🛠️ Tech Stack
+- Spring Boot 3
+- MongoDB 6.0 with GridFS 
+- Docker Compose for orchestration 
+- Spring WebFlux + WebClient in traffic-service 
+- Spring Boot Actuator for observability
+
+## ⚙️ Setup & Run
+Prerequisites 
+- Docker & Docker Compose installed 
+- Java 21 + Gradle (if building locally)
 
 ```bash
-docker-compose up --build
+./gradlew :stories-service:bootJar :traffic-service:bootJar
+docker compose up --build
 ```
-## After startup:
 
-Inventory Service → http://localhost:8089    
-MongoDB → mongodb://localhost:27017/inventorydb
+## Services
+- MongoDB → localhost:27017 (DB: storiesdb)
+- stories-service → http://localhost:8089
+- traffic-service → auto-generates traffic logs
 
-MongoDB data is persisted in a Docker volume (mongo_data).
+## Traffic Simulation
+traffic-service continuously creates and views stories at configurable rate.
 
-## Swagger / OpenAPI
-Swagger UI is available after the service starts:
+### Environment variables:
 
-Swagger UI → http://localhost:8089/swagger-ui.html    
-OpenAPI JSON → http://localhost:8089/v3/api-docs
-## Example API Calls Create a Product
+- TRAFFIC_BASEURL=http://stories-service:8089
+- TRAFFIC_RPS=5       # requests per second
+- TRAFFIC_USERS=10    # number of simulated users
 
-    curl -X POST http://localhost:8089/products \    
-    -H "Content-Type: application/json" \    
-    -d '{    
-    "name": "Laptop X120",    
-    "description": "13-inch ultrabook",    
-    "sku": "LTX120-BLK",    
-    "category": "Electronics",    
-    "unit": "pcs"    
-    }'
+Logs show created and viewed stories:
+```
+INFO Created story storyId=68d103c7b8e2844d8659ab9f userId=user-2 file=dog1.jpg
+INFO Viewed story storyId=68d103c7b8e2844d8659ab9f userId=user-2 status=200 OK
+```
 
+## Auto-Expiry with TTL
+Each story has an expiresAt timestamp.
+
+A TTL index is created on expiresAt.
+
+MongoDB’s TTL monitor automatically deletes expired stories (~60s delay).
+
+Reads also filter by expiresAt > now to ensure only active stories are returned.
+
+## 🕵️ Why MongoDB?
+
+Denormalized JSON → Each story (metadata + file reference) is a single document.
+
+TTL cleanup → Automatic expiry without extra code.
+
+Atomic counters → $inc for view count is safe and fast.
+
+Schema agility → Easy to add new fields (captions, tags, reactions).
+
+Indexing → User queries use compound index on (userId, expiresAt).
+
+## ✅ Acceptance Criteria
+
+docker compose up --build starts all 3 services.
+
+Traffic logs show stories being created/viewed.
+
+```POST /stories/{userId}``` → creates story.
+
+```POST /stories/{userId}/{storyId}/view``` → increments views.
+
+```GET /stories/{userId}/stories``` → returns only non-expired stories.
+
+TTL works with configurable STORY_TTL_MINUTES (default 5).
+
+Unit tests ≥ 60% coverage (models/repos/services).
+
+## 📊 Observability
+
+Structured logs with requestId, userId, storyId.
+
+Basic counters and timers via Spring Boot Actuator.
