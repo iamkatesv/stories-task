@@ -1,0 +1,109 @@
+package com.intellias.mentorship.stories_service.service;
+
+import com.intellias.mentorship.stories_service.config.StoryTtlProperties;
+import com.intellias.mentorship.stories_service.entity.Story;
+import com.intellias.mentorship.stories_service.repository.StoryRepository;
+import com.mongodb.client.gridfs.GridFSBucket;
+import com.mongodb.client.gridfs.GridFSBuckets;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.FieldDefaults;
+import lombok.extern.slf4j.Slf4j;
+import org.bson.types.ObjectId;
+import org.slf4j.MDC;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+public class StoryService {
+
+  StoryTtlProperties storyTtlProperties;
+  StoryRepository storyRepository;
+  MeterRegistry meterRegistry;
+  MongoTemplate mongoTemplate;
+  Clock clock;
+
+  public Story createStory(String userId, MultipartFile image, String requestId) throws IOException {
+    Instant now = Instant.now();
+    ObjectId fileId = null;
+
+    if (image != null && !image.isEmpty()) {
+      GridFSBucket bucket = GridFSBuckets.create(mongoTemplate.getDb());
+      try (InputStream in = image.getInputStream()) {
+        fileId = bucket.uploadFromStream(image.getOriginalFilename(), in);
+      }
+    }
+    var story = Story.builder()
+        .userId(userId)
+        .imageFileId(fileId)
+        .createdAt(now)
+        .expiresAt(now.plus(Duration.ofMinutes(storyTtlProperties.getMinutes())))
+        .views(0)
+        .build();
+    var savedStory = storyRepository.save(story);
+    meterRegistry.counter("stories.created", "userId", userId).increment();
+    meterRegistry.timer("stories.create.latency").record(Duration.between(now, Instant.now(clock)));
+    try {
+      MDC.put("requestId", requestId);
+      MDC.put("userId", userId);
+      MDC.put("storyId", savedStory.getId());
+
+      log.info("event=viewStory status=success");
+    } finally {
+      MDC.clear();
+    }
+    return savedStory;
+  }
+
+  public Optional<Story> viewStory(String userId, String storyId, String requestId) {
+    Instant start = Instant.now(clock);
+    return storyRepository.findByIdAndExpiresAtAfter(storyId, start)
+        .map(story -> {
+          story.setViews(story.getViews() + 1);
+          var savedStory = storyRepository.save(story);
+          meterRegistry.counter("stories.viewed", "userId", userId).increment();
+          meterRegistry.timer("stories.view.latency").record(Duration.between(start, Instant.now(clock)));
+
+          try {
+            MDC.put("requestId", requestId);
+            MDC.put("userId", userId);
+            MDC.put("storyId", storyId);
+
+            log.info("event=viewStory status=success");
+          } finally {
+            MDC.clear();
+          }
+
+          return savedStory;
+        });
+  }
+
+  public List<Story> getAllActiveStoriesForUser(String userId, String requestId) {
+    Instant start = Instant.now(clock);
+    var allActiveStories = storyRepository.findByUserIdAndExpiresAtAfter(userId, start);
+    meterRegistry.counter("stories.retrieved", "userId", userId).increment();
+    meterRegistry.timer("stories.retrieved.latency").record(Duration.between(start, Instant.now(clock)));
+
+    try {
+      MDC.put("requestId", requestId);
+      MDC.put("userId", userId);
+
+      log.info("event=retrieveStories status=success");
+    } finally {
+      MDC.clear();
+    }
+    return allActiveStories;
+  }
+}

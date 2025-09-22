@@ -1,0 +1,40 @@
+services:
+  mongodb:
+    image: mongo:6.0
+    container_name: mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: storiesdb
+    volumes:
+      - mongo_data:/data/db
+
+  stories-service:
+    build: ./stories-service
+    container_name: stories-service
+    depends_on:
+      - mongodb
+    ports:
+      - "8089:8089"
+    environment:
+      SPRING_DATA_MONGODB_URI: mongodb://mongodb:27017/storiesdb
+      STORY_TTL_MINUTES: ${STORY_TTL_MINUTES:-5}
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8089"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  traffic-service:
+    build: ./traffic-service
+    container_name: traffic-service
+    depends_on:
+      stories-service:
+        condition: service_healthy
+    environment:
+      TRAFFIC_BASEURL: http://stories-service:8089
+      TRAFFIC_RPS: ${TRAFFIC_RPS:-5}
+      TRAFFIC_USERS: ${TRAFFIC_USERS:-5}
+
+volumes:
+  mongo_data:

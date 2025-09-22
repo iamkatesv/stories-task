@@ -1,0 +1,2 @@
+rootProject.name = "stories-task"
+include("stories-service", "traffic-service")
