@@ -9,4 +9,12 @@ allprojects {
     repositories {
         mavenCentral()
     }
+
+    apply plugin: 'jacoco'
+}
+
+subprojects {
+    jacocoTestReport {
+        dependsOn test
+    }
 }

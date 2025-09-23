@@ -47,6 +47,11 @@ public class TrafficGenerator {
     this.imagePool = imagePool;
   }
 
+  ConcurrentMap<String, Set<String>> getActiveStories() {
+    return activeStories;
+  }
+
+
   @PostConstruct
   public void startTraffic() {
     int rps = properties.getRps();
@@ -76,7 +81,7 @@ public class TrafficGenerator {
     }
   }
 
-  private void generateRequest() {
+  void generateRequest() {
     try {
       if (random.nextBoolean() || activeStories.isEmpty()) {
         createStory();
@@ -88,7 +93,7 @@ public class TrafficGenerator {
     }
   }
 
-  private void createStory() {
+  void createStory() {
     String userId = "user-" + random.nextInt(properties.getUsers());
 
     Resource image = imagePool.randomImage();
