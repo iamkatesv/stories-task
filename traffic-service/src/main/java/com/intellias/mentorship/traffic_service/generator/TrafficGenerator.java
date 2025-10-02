@@ -3,6 +3,7 @@ package com.intellias.mentorship.traffic_service.generator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.intellias.mentorship.traffic_service.config.TrafficProperties;
+import com.intellias.mentorship.traffic_service.event.producer.StoryEventProducer;
 import com.intellias.mentorship.traffic_service.util.ImagePool;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
@@ -27,6 +29,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class TrafficGenerator {
 
   private final WebClient webClient;
@@ -36,20 +39,7 @@ public class TrafficGenerator {
   private final Random random = new Random();
   private final ConcurrentMap<String, Set<String>> activeStories = new ConcurrentHashMap<>();
   private ScheduledExecutorService executor;
-
-  public TrafficGenerator(WebClient webClient,
-      TrafficProperties properties,
-      ObjectMapper objectMapper,
-      ImagePool imagePool) {
-    this.webClient = webClient;
-    this.properties = properties;
-    this.objectMapper = objectMapper;
-    this.imagePool = imagePool;
-  }
-
-  ConcurrentMap<String, Set<String>> getActiveStories() {
-    return activeStories;
-  }
+  private final StoryEventProducer storyEventProducer;
 
 
   @PostConstruct
@@ -142,13 +132,7 @@ public class TrafficGenerator {
     List<String> storyList = new ArrayList<>(stories);
     String storyId = storyList.get(random.nextInt(storyList.size()));
 
-    webClient.post()
-        .uri("/stories/{userId}/{storyId}/view", userId, storyId)
-        .retrieve()
-        .toBodilessEntity()
-        .doOnSuccess(resp -> log.info("Viewed story storyId={} userId={} status={}",
-            storyId, userId, resp.getStatusCode()))
-        .subscribe();
+    storyEventProducer.sendStoryViewed(userId, storyId);
   }
 
 }

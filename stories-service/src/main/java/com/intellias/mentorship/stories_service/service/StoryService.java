@@ -17,7 +17,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.types.ObjectId;
 import org.slf4j.MDC;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -68,27 +72,41 @@ public class StoryService {
 
   public Optional<Story> viewStory(String userId, String storyId, String requestId) {
     Instant start = Instant.now(clock);
-    return storyRepository.findByIdAndExpiresAtAfter(storyId, start)
-        .map(story -> {
-          story.setViews(story.getViews() + 1);
-          var savedStory = storyRepository.save(story);
-          meterRegistry.counter("stories.viewed", "userId", userId)
-              .increment();
-          meterRegistry.timer("stories.view.latency")
-              .record(Duration.between(start, Instant.now(clock)));
 
-          try {
-            MDC.put("requestId", requestId);
-            MDC.put("userId", userId);
-            MDC.put("storyId", storyId);
+    Update update = new Update().inc("views", 1);
+    Query query = Query.query(
+        Criteria.where("_id")
+            .is(storyId)
+            .and("userId")
+            .is(userId)
+            .and("expiresAt")
+            .gt(start)
+    );
 
-            log.info("event=viewStory status=success");
-          } finally {
-            MDC.clear();
-          }
+    var result = mongoTemplate.findAndModify(
+        query,
+        update,
+        FindAndModifyOptions.options().returnNew(true),
+        Story.class
+    );
 
-          return savedStory;
-        });
+    if (result != null) {
+      meterRegistry.counter("stories.viewed", "userId", userId).increment();
+      meterRegistry.timer("stories.view.latency").record(Duration.between(start, Instant.now(clock)));
+
+      try {
+        MDC.put("requestId", requestId);
+        MDC.put("userId", userId);
+        MDC.put("storyId", storyId);
+        log.info("event=viewStory status=success");
+      } finally {
+        MDC.clear();
+      }
+
+      return Optional.of(result);
+    } else {
+      return Optional.empty();
+    }
   }
 
   public List<Story> getAllActiveStoriesForUser(String userId, String requestId) {

@@ -2,3 +2,18 @@ traffic:
   baseUrl: ${TRAFFIC_BASEURL:http://stories-service:8089}
   rps: ${TRAFFIC_RPS:5}
   users: ${TRAFFIC_USERS:10}
+
+spring:
+  kafka:
+    bootstrap-servers: kafka:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+    consumer:
+      group-id: traffic-service
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
